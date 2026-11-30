@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ngspice + xezim — UDN Coupler Mixed-Signal Co-Simulation</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --fg: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --hairline: #e2e8f0;
+      --code-bg: #f1f5f9;
+      --v-col: #0284c7;
+      --sup-col: #7c3aed;
+      --i-col: #059669;
+      --warn: #d97706;
+      --err: #dc2626;
+      --ok: #16a34a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f17;
+        --surface: #111827;
+        --fg: #e2e8f0;
+        --muted: #94a3b8;
+        --border: #334155;
+        --hairline: #1e293b;
+        --code-bg: #0f172a;
+        --v-col: #38bdf8;
+        --sup-col: #a78bfa;
+        --i-col: #34d399;
+        --warn: #fbbf24;
+        --err: #f87171;
+        --ok: #4ade80;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 56px; }
+    h1 { font-size: 20px; margin: 0 0 6px; font-weight: 600; letter-spacing: -0.01em; }
+    h2 {
+      font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--muted); margin: 28px 0 10px; padding-bottom: 6px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    p { margin: 0 0 12px; color: var(--muted); max-width: 78ch; }
+    a { color: var(--v-col); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    code { background: var(--code-bg); padding: 1px 4px; border-radius: 3px; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 10px; font-size: 12px; font-family: ui-monospace, monospace; }
+    .box {
+      border: 1px solid var(--border); border-radius: 4px; background: var(--surface);
+      padding: 12px; overflow-x: auto;
+    }
+    /* Waveform toolbar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 8px; font-size: 12px;
+    }
+    .btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    button {
+      background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+      border-radius: 3px; padding: 3px 9px; font-size: 12px; cursor: pointer;
+      font-family: ui-monospace, monospace;
+    }
+    button:hover, button.active { border-color: var(--v-col); color: var(--v-col); }
+    #readout { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
+    canvas { width: 100%; height: 370px; display: block; cursor: crosshair; }
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+    th { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+    .tag { display: inline-block; padding: 1px 5px; border-radius: 3px; font-family: ui-monospace, monospace; font-size: 11px; border: 1px solid; }
+    .tag-v { color: var(--v-col); border-color: var(--v-col); }
+    .tag-s { color: var(--sup-col); border-color: var(--sup-col); }
+    .tag-i { color: var(--i-col); border-color: var(--i-col); }
+    /* Code tabs */
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+    .tab-link { margin-left: auto; font-size: 12px; font-family: ui-monospace, monospace; }
+    pre {
+      margin: 0; padding: 12px; background: var(--code-bg); border: 1px solid var(--hairline);
+      border-radius: 3px; overflow-x: auto; line-height: 1.45; max-height: 360px;
+    }
+    /* SVG styling */
+    svg.arch { width: 100%; height: auto; display: block; }
+    svg.arch text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--fg); }
+    svg.arch .sub { fill: var(--muted); font-size: 10px; }
+    svg.arch .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 600; font-size: 12px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ngspice + xezim — UDN Coupler Mixed-Signal Co-Simulation</h1>
+    <p>
+      Lockstep transient co-simulation between <strong>Ngspice</strong> (<code>libngspice</code>) and
+      <strong>Xezim</strong> (IEEE 1800 SystemVerilog via VPI). Analog <code>.subckt</code> blocks are
+      instantiated inside generated SV wrappers; electrical interface parameters travel on typed
+      SystemVerilog <code>nettype</code> (UDN) wires rather than external connect rules.
+    </p>
+    <div class="links">
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim">GitHub Repo</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/README.md">README.md</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/demo/idac_core.sp">demo/idac_core.sp</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/demo/idac_core_wrap.sv">demo/idac_core_wrap.sv</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/demo/bin2therm.sv">demo/bin2therm.sv</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/demo/tb_idac.sv">demo/tb_idac.sv</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/sv/ams_pkg.sv">sv/ams_pkg.sv</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/sv/ams_couplers.sv">sv/ams_couplers.sv</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/wrapgen.py">wrapgen.py</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/vpi/ams_vpi.c">vpi/ams_vpi.c</a>
+      <a href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/cosim.py">cosim.py</a>
+    </div>
+  </header>
+
+  <h2>1. Architecture &amp; Coupler Block Diagram (3-Bit Current-Steering IDAC)</h2>
+  <div class="box">
+    <svg class="arch" viewBox="0 0 980 410" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
+        </marker>
+        <marker id="arr-v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--v-col)" />
+        </marker>
+        <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--sup-col)" />
+        </marker>
+        <marker id="arr-i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--i-col)" />
+        </marker>
+      </defs>
+
+      <!-- Left: Xezim (SV) -->
+      <rect x="12" y="14" width="230" height="316" rx="4" fill="var(--bg)" stroke="var(--border)" />
+      <text x="24" y="34" class="title">Xezim (SystemVerilog)</text>
+      <text x="24" y="49" class="sub">tb_idac.sv + bin2therm.sv</text>
+
+      <rect x="24" y="64" width="206" height="62" rx="3" fill="var(--surface)" stroke="var(--hairline)" />
+      <text x="34" y="82" font-size="11" font-weight="600">TB Supply / Bias / Ref</text>
+      <text x="34" y="98" class="sub">vdd: 1.2V → 1.0V → 0.6V (v_min=0.9V)</text>
+      <text x="34" y="113" class="sub">ibias: 100→150uA · vref: 0.50→0.85V</text>
+
+      <rect x="24" y="138" width="206" height="66" rx="3" fill="var(--surface)" stroke="var(--hairline)" />
+      <text x="34" y="156" font-size="11" font-weight="600">bin2therm.sv (RTL)</text>
+      <text x="34" y="172" class="sub">code[2:0] (0..7) → therm[6:0]</text>
+      <text x="34" y="187" class="sub">trim_en → +25uA offset pulse</text>
+
+      <rect x="24" y="216" width="206" height="102" rx="3" fill="var(--surface)" stroke="var(--hairline)" />
+      <text x="34" y="234" font-size="11" font-weight="600">SV Scoreboard &amp; Load Cfg</text>
+      <text x="34" y="251" class="sub">drives vtt/r_tt/c_load on output UDNs</text>
+      <text x="34" y="266" class="sub">checks iout monotonicity &amp; LSB</text>
+      <text x="34" y="281" class="sub">checks vout, gt_mid (X on brownout)</text>
+      <text x="34" y="296" class="sub">checks imon &amp; live vdd_sup.i_sup</text>
+
+      <!-- Center: Generated SV Wrapper + Couplers -->
+      <rect x="296" y="14" width="356" height="316" rx="4" fill="var(--bg)" stroke="var(--border)" stroke-dasharray="4 3" />
+      <text x="308" y="34" class="title">idac_core_wrap.sv (Generated Couplers)</text>
+      <text x="308" y="49" class="sub">auto-discovered via VPI · 15 instances / 9 flavors</text>
+
+      <!-- Input couplers (top 5) -->
+      <g font-size="11">
+        <rect x="310" y="60" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--sup-col)" />
+        <text x="318" y="76" font-weight="600" fill="var(--sup-col)">sup_in</text>
+        <text x="374" y="76" class="sub">vdd · r_src=5Ω · 0V ammeter → i_sup, v_pin</text>
+
+        <rect x="310" y="90" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--i-col)" />
+        <text x="318" y="106" font-weight="600" fill="var(--i-col)">r2i_in</text>
+        <text x="374" y="106" class="sub">ibias · Norton I + r_out=1MΩ, c_drv=0</text>
+
+        <rect x="310" y="120" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--v-col)" />
+        <text x="318" y="136" font-weight="600" fill="var(--v-col)">r2v_in</text>
+        <text x="374" y="136" class="sub">vref · slewed V + r_out=50Ω, c_drv=0</text>
+
+        <rect x="310" y="150" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--i-col)" />
+        <text x="318" y="166" font-weight="600" fill="var(--i-col)">l2i_in</text>
+        <text x="374" y="166" class="sub">itrim · switched +25uA, t_rise/t_fall=200ps</text>
+
+        <rect x="310" y="180" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--v-col)" />
+        <text x="318" y="196" font-weight="600" fill="var(--v-col)">l2v_in ×7</text>
+        <text x="394" y="196" class="sub">therm[6:0] · ramp V + S_drv (r_out/r_z)</text>
+
+        <!-- Output couplers (bottom 4) -->
+        <rect x="310" y="214" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--i-col)" />
+        <text x="318" y="230" font-weight="600" fill="var(--i-col)">i2r_out</text>
+        <text x="380" y="230" class="sub">iout · 0V ammeter → Vtt=0.6V, i_tol=5uA</text>
+
+        <rect x="310" y="244" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--v-col)" />
+        <text x="318" y="260" font-weight="600" fill="var(--v-col)">v2r_out</text>
+        <text x="380" y="260" class="sub">vout · Vtt=0.6V, R_tt=10kΩ, C_load=200fF</text>
+
+        <rect x="310" y="274" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--v-col)" />
+        <text x="318" y="290" font-weight="600" fill="var(--v-col)">v2l_out</text>
+        <text x="380" y="290" class="sub">gt_mid · 0.5*v(vdd) trigger, X if vdd&lt;v_min</text>
+
+        <rect x="310" y="302" width="328" height="24" rx="3" fill="var(--surface)" stroke="var(--i-col)" />
+        <text x="318" y="318" font-weight="600" fill="var(--i-col)">i2l_out</text>
+        <text x="380" y="318" class="sub">imon · Schmitt i_ih=450uA / i_il=400uA</text>
+      </g>
+
+      <!-- Right: Ngspice (.subckt idac_core) -->
+      <rect x="706" y="14" width="262" height="316" rx="4" fill="var(--bg)" stroke="var(--border)" />
+      <text x="718" y="34" class="title">Ngspice (idac_core.sp)</text>
+      <text x="718" y="49" class="sub">libngspice transient solver</text>
+
+      <rect x="718" y="64" width="238" height="54" rx="3" fill="var(--surface)" stroke="var(--hairline)" />
+      <text x="728" y="82" font-size="11" font-weight="600">Supply &amp; Bias Network</text>
+      <text x="728" y="98" class="sub">R_q=2kΩ · R_bias=5kΩ · R_trim=5kΩ</text>
+      <text x="728" y="111" class="sub">I_unit = v(ibias)/5k</text>
+
+      <rect x="718" y="130" width="238" height="62" rx="3" fill="var(--surface)" stroke="var(--hairline)" />
+      <text x="728" y="148" font-size="11" font-weight="600">7× Current-Steering Cells</text>
+      <text x="728" y="164" class="sub">B_c0..B_c6 + B_trim steer from vdd</text>
+      <text x="728" y="179" class="sub">into dac_sum → V_dac_sense → iout</text>
+
+      <rect x="718" y="204" width="238" height="54" rx="3" fill="var(--surface)" stroke="var(--hairline)" />
+      <text x="728" y="222" font-size="11" font-weight="600">Resistor-Divider I→V Stage</text>
+      <text x="728" y="238" class="sub">0.1V + 1.2k·I_dac → R=1k/10k → vout</text>
+      <text x="728" y="251" class="sub">loaded by v2r_out Vtt/R_tt/C_load</text>
+
+      <rect x="718" y="270" width="238" height="48" rx="3" fill="var(--surface)" stroke="var(--hairline)" />
+      <text x="728" y="288" font-size="11" font-weight="600">Comparator &amp; Mirror</text>
+      <text x="728" y="304" class="sub">gt_mid = (vout &gt; vref) · imon = I_dac</text>
+
+      <!-- Wiring arrows: Left <-> Center -->
+      <line x1="242" y1="72"  x2="308" y2="72"  stroke="var(--sup-col)" stroke-width="1.4" marker-start="url(#arr-s)" marker-end="url(#arr-s)" />
+      <line x1="242" y1="102" x2="308" y2="102" stroke="var(--i-col)"   stroke-width="1.4" marker-end="url(#arr-i)" />
+      <line x1="242" y1="132" x2="308" y2="132" stroke="var(--v-col)"   stroke-width="1.4" marker-end="url(#arr-v)" />
+      <line x1="242" y1="162" x2="308" y2="162" stroke="var(--i-col)"   stroke-width="1.4" marker-end="url(#arr-i)" />
+      <line x1="242" y1="192" x2="308" y2="192" stroke="var(--v-col)"   stroke-width="1.8" marker-end="url(#arr-v)" />
+      <line x1="308" y1="226" x2="242" y2="226" stroke="var(--i-col)"   stroke-width="1.4" marker-start="url(#arr-i)" marker-end="url(#arr-i)" />
+      <line x1="308" y1="256" x2="242" y2="256" stroke="var(--v-col)"   stroke-width="1.4" marker-start="url(#arr-v)" marker-end="url(#arr-v)" />
+      <line x1="308" y1="286" x2="242" y2="286" stroke="var(--v-col)"   stroke-width="1.4" marker-start="url(#arr-v)" marker-end="url(#arr-v)" />
+      <line x1="308" y1="314" x2="242" y2="314" stroke="var(--i-col)"   stroke-width="1.4" marker-start="url(#arr-i)" marker-end="url(#arr-i)" />
+
+      <!-- Wiring arrows: Center <-> Right -->
+      <line x1="638" y1="72"  x2="704" y2="72"  stroke="var(--sup-col)" stroke-width="1.4" marker-start="url(#arr-s)" marker-end="url(#arr-s)" />
+      <line x1="638" y1="102" x2="704" y2="102" stroke="var(--i-col)"   stroke-width="1.4" marker-end="url(#arr-i)" />
+      <line x1="638" y1="132" x2="704" y2="132" stroke="var(--v-col)"   stroke-width="1.4" marker-end="url(#arr-v)" />
+      <line x1="638" y1="162" x2="704" y2="162" stroke="var(--i-col)"   stroke-width="1.4" marker-end="url(#arr-i)" />
+      <line x1="638" y1="192" x2="704" y2="192" stroke="var(--v-col)"   stroke-width="1.8" marker-end="url(#arr-v)" />
+      <line x1="704" y1="226" x2="638" y2="226" stroke="var(--i-col)"   stroke-width="1.4" marker-end="url(#arr-i)" />
+      <line x1="704" y1="256" x2="638" y2="256" stroke="var(--v-col)"   stroke-width="1.4" marker-end="url(#arr-v)" />
+      <line x1="704" y1="286" x2="638" y2="286" stroke="var(--v-col)"   stroke-width="1.4" marker-end="url(#arr-v)" />
+      <line x1="704" y1="314" x2="638" y2="314" stroke="var(--i-col)"   stroke-width="1.4" marker-end="url(#arr-i)" />
+
+      <!-- Bottom: Sync coordinator bar -->
+      <rect x="12" y="346" width="956" height="52" rx="4" fill="var(--surface)" stroke="var(--border)" />
+      <text x="26" y="368" class="title">Lockstep Coordinator (cosim.py + vpi/ams_vpi.c)</text>
+      <text x="26" y="385" class="sub">
+        1 fs master clock · Unix socket VPI (cbValueChange / cbAfterDelay / cbReadWriteSynch) ↔ libngspice (GetVSRCData, GetISRCData, SendData, GetSyncData, SetBkpt)
+      </text>
+    </svg>
+  </div>
+
+  <h2>2. Mixed-Signal Waveforms (Real Run Data)</h2>
+  <div class="box">
+    <div class="toolbar">
+      <div class="btn-group">
+        <button data-range="0,70"  class="zoom-btn active">All (0–70 ns)</button>
+        <button data-range="0,40"  class="zoom-btn">1. Sweep (0–40 ns)</button>
+        <button data-range="39,51" class="zoom-btn">2–3. Trim &amp; Scale</button>
+        <button data-range="52,62" class="zoom-btn">4. Brownout &amp; Rec.</button>
+      </div>
+      <div id="readout">Hover to inspect · Drag to zoom</div>
+    </div>
+    <canvas id="scope"></canvas>
+  </div>
+
+  <h2>3. Coupler Flavors</h2>
+  <div class="box" style="padding: 0;">
+    <table>
+      <thead>
+        <tr>
+          <th>Flavor</th>
+          <th>UDN</th>
+          <th>Direction (vs. SPICE)</th>
+          <th>SPICE Realization</th>
+          <th>Primary UDN Fields</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>l2v_in</code></td><td><span class="tag tag-v">ams_v_net</span></td><td>SV logic → SPICE V</td><td>Rollback-safe ramp <code>V</code> + <code>S</code> switch (<code>r_out</code>/<code>r_z</code>) + opt <code>c_drv</code></td><td><code>val</code>, <code>vdd</code>, <code>vss</code>, <code>t_rise</code>, <code>t_fall</code>, <code>r_out</code>, <code>c_drv</code></td></tr>
+        <tr><td><code>r2v_in</code></td><td><span class="tag tag-v">ams_v_net</span></td><td>SV real → SPICE V</td><td>Slewed <code>V</code> + <code>r_out</code> + opt <code>c_drv</code></td><td><code>v</code>, <code>t_slew</code>, <code>r_out</code>, <code>c_drv</code></td></tr>
+        <tr><td><code>v2l_out</code></td><td><span class="tag tag-v">ams_v_net</span></td><td>SPICE V → SV logic</td><td>Opt <code>c_load</code>, <code>r_tt</code>→<code>vtt</code>; live <code>0.5*(VDD+VSS)</code> trigger</td><td><code>val</code>, <code>v</code>, <code>hyst</code>, <code>c_load</code> (<code>1'bx</code> on supply brownout)</td></tr>
+        <tr><td><code>v2r_out</code></td><td><span class="tag tag-v">ams_v_net</span></td><td>SPICE V → SV real</td><td>Opt <code>c_load</code>, <code>r_tt</code>→<code>vtt</code>; <code>v_tol</code> delta filter</td><td><code>v</code>, <code>vtt</code>, <code>r_tt</code>, <code>c_load</code>, <code>v_tol</code></td></tr>
+        <tr><td><code>sup_in</code></td><td><span class="tag tag-s">ams_sup_net</span></td><td>SV ↔ SPICE rail</td><td>Ramp <code>V</code> + <code>r_src</code> (5 Ω) + 0 V ammeter + opt <code>l_bond</code>/<code>c_decap</code></td><td><code>en</code>, <code>v_nom</code>, <code>v_pin</code>, <code>i_sup</code>, <code>r_src</code>, <code>v_min</code>, <code>v_max</code></td></tr>
+        <tr><td><code>l2i_in</code></td><td><span class="tag tag-i">ams_i_net</span></td><td>SV logic → SPICE I</td><td>Ramp <code>I</code> + <code>r_out</code> + opt <code>c_drv</code></td><td><code>val</code>, <code>i_on</code>, <code>i_off</code>, <code>t_rise</code>, <code>t_fall</code>, <code>r_out</code>, <code>c_drv</code></td></tr>
+        <tr><td><code>r2i_in</code></td><td><span class="tag tag-i">ams_i_net</span></td><td>SV real → SPICE I</td><td>Slewed <code>I</code> + <code>r_out</code> + opt <code>c_drv</code></td><td><code>i</code>, <code>t_slew</code>, <code>r_out</code>, <code>c_drv</code></td></tr>
+        <tr><td><code>i2r_out</code></td><td><span class="tag tag-i">ams_i_net</span></td><td>SPICE I → SV real</td><td>0 V ammeter → <code>r_tt</code> → <code>vtt</code> + opt <code>c_load</code></td><td><code>i</code>, <code>vtt</code>, <code>r_tt</code>, <code>c_load</code>, <code>i_tol</code></td></tr>
+        <tr><td><code>i2l_out</code></td><td><span class="tag tag-i">ams_i_net</span></td><td>SPICE I → SV logic</td><td>0 V ammeter → <code>r_tt</code> → <code>vtt</code>; Schmitt <code>i_ih</code>/<code>i_il</code></td><td><code>val</code>, <code>i</code>, <code>i_ih</code>, <code>i_il</code>, <code>vtt</code>, <code>r_tt</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>4. Circuits &amp; Source Code</h2>
+  <div class="box">
+    <div class="tabs">
+      <button class="code-tab active" data-tab="spice">idac_core.sp</button>
+      <button class="code-tab" data-tab="wrap">idac_core_wrap.sv</button>
+      <button class="code-tab" data-tab="rtl">bin2therm.sv</button>
+      <button class="code-tab" data-tab="tb">tb_idac.sv (excerpt)</button>
+      <a id="raw-link" class="tab-link" href="https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main/demo/idac_core.sp">Open on GitHub →</a>
+    </div>
+    <pre id="code-view"></pre>
+  </div>
+</main>
+
+<script>
+const DATA = [[0.0, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [0.628, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [1.228, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [1.928, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [2.528, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [3.128, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [3.728, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [4.328, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [5.028, 1.197, 0.599, 0.0, 0.133, 0.5, 0, "0", "0"], [5.078, 1.1964, 0.728, 64.4, 0.138, 0.5, 1, "0", "0"], [5.103, 1.196, 0.796, 99.2, 0.149, 0.5, 1, "0", "0"], [5.15, 1.196, 0.797, 99.6, 0.169, 0.5, 1, "0", "0"], [5.228, 1.196, 0.797, 99.5, 0.193, 0.5, 1, "0", "0"], [5.407, 1.196, 0.797, 99.5, 0.22, 0.5, 1, "0", "0"], [6.008, 1.196, 0.797, 99.5, 0.233, 0.5, 1, "0", "0"], [6.707, 1.196, 0.797, 99.5, 0.233, 0.5, 1, "0", "0"], [7.308, 1.196, 0.797, 99.5, 0.233, 0.5, 1, "0", "0"], [8.008, 1.196, 0.797, 99.5, 0.233, 0.5, 1, "0", "0"], [8.707, 1.196, 0.797, 99.5, 0.233, 0.5, 1, "0", "0"], [9.308, 1.196, 0.797, 99.5, 0.233, 0.5, 1, "0", "0"], [10.008, 1.196, 0.797, 99.5, 0.233, 0.5, 1, "0", "0"], [10.082, 1.1952, 0.959, 180.5, 0.239, 0.5, 2, "0", "0"], [10.107, 1.195, 0.995, 199.0, 0.251, 0.5, 2, "0", "0"], [10.15, 1.195, 0.996, 199.2, 0.269, 0.5, 2, "0", "0"], [10.228, 1.195, 0.996, 199.0, 0.293, 0.5, 2, "0", "0"], [10.307, 1.195, 0.996, 199.0, 0.308, 0.5, 2, "0", "0"], [10.508, 1.195, 0.996, 199.0, 0.325, 0.5, 2, "0", "0"], [11.207, 1.195, 0.996, 199.0, 0.332, 0.5, 2, "0", "0"], [11.907, 1.195, 0.996, 199.0, 0.332, 0.5, 2, "0", "0"], [12.508, 1.195, 0.996, 199.0, 0.332, 0.5, 2, "0", "0"], [13.207, 1.195, 0.996, 199.0, 0.332, 0.5, 2, "0", "0"], [13.908, 1.195, 0.996, 199.0, 0.332, 0.5, 2, "0", "0"], [14.607, 1.195, 0.996, 199.0, 0.332, 0.5, 2, "0", "0"], [15.082, 1.1942, 1.158, 280.2, 0.338, 0.5, 3, "0", "0"], [15.108, 1.194, 1.194, 298.6, 0.35, 0.5, 3, "0", "0"], [15.15, 1.194, 1.194, 298.7, 0.369, 0.5, 3, "0", "0"], [15.227, 1.194, 1.194, 298.5, 0.392, 0.5, 3, "0", "0"], [15.307, 1.194, 1.194, 298.5, 0.408, 0.5, 3, "0", "0"], [15.507, 1.194, 1.194, 298.5, 0.425, 0.5, 3, "0", "0"], [16.108, 1.194, 1.194, 298.5, 0.432, 0.5, 3, "0", "0"], [16.808, 1.194, 1.194, 298.5, 0.432, 0.5, 3, "0", "0"], [17.508, 1.194, 1.194, 298.5, 0.432, 0.5, 3, "0", "0"], [18.207, 1.194, 1.194, 298.5, 0.432, 0.5, 3, "0", "0"], [18.808, 1.194, 1.194, 298.5, 0.432, 0.5, 3, "0", "0"], [19.508, 1.194, 1.194, 298.5, 0.432, 0.5, 3, "0", "0"], [20.082, 1.1932, 1.357, 379.9, 0.438, 0.5, 4, "0", "0"], [20.107, 1.193, 1.392, 398.1, 0.45, 0.5, 4, "0", "0"], [20.15, 1.193, 1.393, 398.2, 0.468, 0.5, 4, "0", "0"], [20.227, 1.193, 1.393, 398.0, 0.492, 0.5, 4, "0", "0"], [20.307, 1.193, 1.393, 398.0, 0.507, 0.5, 4, "1", "0"], [20.508, 1.193, 1.393, 398.0, 0.524, 0.5, 4, "1", "0"], [21.207, 1.193, 1.393, 398.0, 0.531, 0.5, 4, "1", "0"], [21.907, 1.193, 1.393, 398.0, 0.531, 0.5, 4, "1", "0"], [22.508, 1.193, 1.393, 398.0, 0.531, 0.5, 4, "1", "0"], [23.108, 1.193, 1.393, 398.0, 0.531, 0.5, 4, "1", "0"], [23.808, 1.193, 1.393, 398.0, 0.531, 0.5, 4, "1", "0"], [24.508, 1.193, 1.393, 398.0, 0.531, 0.5, 4, "1", "0"], [25.082, 1.1922, 1.556, 479.5, 0.538, 0.5, 5, "1", "1"], [25.108, 1.192, 1.591, 497.6, 0.549, 0.5, 5, "1", "1"], [25.15, 1.192, 1.591, 497.7, 0.568, 0.5, 5, "1", "1"], [25.227, 1.192, 1.591, 497.5, 0.591, 0.5, 5, "1", "1"], [25.308, 1.192, 1.591, 497.5, 0.607, 0.5, 5, "1", "1"], [25.508, 1.192, 1.591, 497.5, 0.624, 0.5, 5, "1", "1"], [26.108, 1.192, 1.591, 497.5, 0.631, 0.5, 5, "1", "1"], [26.808, 1.192, 1.591, 497.5, 0.631, 0.5, 5, "1", "1"], [27.508, 1.192, 1.591, 497.5, 0.631, 0.5, 5, "1", "1"], [28.207, 1.192, 1.591, 497.5, 0.631, 0.5, 5, "1", "1"], [28.907, 1.192, 1.591, 497.5, 0.631, 0.5, 5, "1", "1"], [29.508, 1.192, 1.591, 497.5, 0.631, 0.5, 5, "1", "1"], [30.082, 1.1912, 1.755, 579.2, 0.637, 0.5, 6, "1", "1"], [30.108, 1.1911, 1.789, 597.1, 0.649, 0.5, 6, "1", "1"], [30.15, 1.1911, 1.79, 597.2, 0.667, 0.5, 6, "1", "1"], [30.227, 1.1911, 1.79, 597.0, 0.691, 0.5, 6, "1", "1"], [30.308, 1.1911, 1.79, 597.0, 0.706, 0.5, 6, "1", "1"], [30.507, 1.1911, 1.79, 597.0, 0.723, 0.5, 6, "1", "1"], [31.108, 1.1911, 1.79, 597.0, 0.73, 0.5, 6, "1", "1"], [31.808, 1.1911, 1.79, 597.0, 0.73, 0.5, 6, "1", "1"], [32.508, 1.1911, 1.79, 597.0, 0.73, 0.5, 6, "1", "1"], [33.108, 1.1911, 1.79, 597.0, 0.73, 0.5, 6, "1", "1"], [33.807, 1.1911, 1.79, 597.0, 0.73, 0.5, 6, "1", "1"], [34.407, 1.1911, 1.79, 597.0, 0.73, 0.5, 6, "1", "1"], [35.008, 1.1911, 1.79, 597.0, 0.73, 0.5, 6, "1", "1"], [35.083, 1.1902, 1.954, 678.9, 0.737, 0.5, 7, "1", "1"], [35.108, 1.1901, 1.988, 696.6, 0.748, 0.5, 7, "1", "1"], [35.15, 1.1901, 1.988, 696.8, 0.767, 0.5, 7, "1", "1"], [35.227, 1.1901, 1.988, 696.5, 0.79, 0.5, 7, "1", "1"], [35.307, 1.1901, 1.988, 696.5, 0.806, 0.5, 7, "1", "1"], [35.508, 1.1901, 1.988, 696.5, 0.823, 0.5, 7, "1", "1"], [36.108, 1.1901, 1.988, 696.5, 0.83, 0.5, 7, "1", "1"], [36.708, 1.1901, 1.988, 696.5, 0.83, 0.5, 7, "1", "1"], [37.407, 1.1901, 1.988, 696.5, 0.83, 0.5, 7, "1", "1"], [38.008, 1.1901, 1.988, 696.5, 0.83, 0.5, 7, "1", "1"], [38.707, 1.1901, 1.988, 696.5, 0.83, 0.5, 7, "1", "1"], [39.308, 1.1901, 1.988, 696.5, 0.83, 0.5, 7, "1", "1"], [40.008, 1.1901, 1.988, 696.5, 0.83, 0.5, 7, "1", "1"], [40.083, 1.1923, 1.536, 470.7, 0.814, 0.5, 4, "1", "1"], [40.107, 1.1929, 1.42, 411.4, 0.781, 0.5, 4, "1", "1"], [40.129, 1.1929, 1.425, 414.6, 0.753, 0.5, 4, "1", "1"], [40.15, 1.1929, 1.43, 416.0, 0.728, 0.5, 4, "1", "1"], [40.167, 1.1928, 1.434, 418.8, 0.711, 0.5, 4, "1", "1"], [40.184, 1.1928, 1.438, 420.9, 0.696, 0.5, 4, "1", "1"], [40.207, 1.1928, 1.442, 422.9, 0.677, 0.5, 4, "1", "1"], [40.237, 1.1928, 1.442, 422.9, 0.657, 0.5, 4, "1", "1"], [40.277, 1.1928, 1.442, 422.9, 0.636, 0.5, 4, "1", "1"], [40.358, 1.1928, 1.442, 422.9, 0.605, 0.5, 4, "1", "1"], [40.457, 1.1928, 1.442, 422.9, 0.582, 0.5, 4, "1", "1"], [40.657, 1.1928, 1.442, 422.9, 0.564, 0.5, 4, "1", "1"], [41.258, 1.1928, 1.442, 422.9, 0.556, 0.5, 4, "1", "1"], [41.858, 1.1928, 1.442, 422.9, 0.556, 0.5, 4, "1", "1"], [42.458, 1.1928, 1.442, 422.9, 0.556, 0.5, 4, "1", "1"], [43.157, 1.1928, 1.442, 422.9, 0.556, 0.5, 4, "1", "1"], [43.758, 1.1928, 1.442, 422.9, 0.556, 0.5, 4, "1", "1"], [44.358, 1.1928, 1.442, 422.9, 0.556, 0.5, 4, "1", "1"], [45.057, 1.1928, 1.442, 422.9, 0.556, 0.5, 4, "1", "1"], [45.083, 1.1756, 1.577, 494.4, 0.561, 0.644, 4, "0", "1"], [45.108, 1.1704, 1.618, 516.7, 0.572, 0.688, 4, "0", "1"], [45.129, 1.166, 1.653, 534.7, 0.582, 0.725, 4, "0", "1"], [45.15, 1.1616, 1.688, 553.7, 0.594, 0.762, 4, "0", "1"], [45.167, 1.158, 1.716, 568.4, 0.604, 0.793, 4, "0", "1"], [45.184, 1.1546, 1.743, 582.7, 0.614, 0.821, 4, "0", "1"], [45.2, 1.1512, 1.77, 597.0, 0.624, 0.85, 4, "0", "1"], [45.237, 1.1437, 1.766, 597.0, 0.645, 0.85, 4, "0", "1"], [45.288, 1.1337, 1.761, 597.0, 0.667, 0.85, 4, "0", "1"], [45.337, 1.1237, 1.756, 597.0, 0.684, 0.85, 4, "0", "1"], [45.412, 1.1088, 1.748, 597.0, 0.701, 0.85, 4, "0", "1"], [45.512, 1.0888, 1.738, 597.0, 0.714, 0.85, 4, "0", "1"], [45.612, 1.0689, 1.728, 597.0, 0.721, 0.85, 4, "0", "1"], [45.712, 1.0489, 1.718, 597.0, 0.725, 0.85, 4, "0", "1"], [45.812, 1.029, 1.709, 597.0, 0.728, 0.85, 4, "0", "1"], [45.913, 1.009, 1.699, 597.0, 0.729, 0.85, 4, "0", "1"], [46.0, 0.9916, 1.69, 597.0, 0.729, 0.85, 4, "0", "1"], [46.657, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [47.258, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [47.957, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [48.558, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [49.258, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [49.858, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [50.458, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [51.157, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [51.758, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [52.457, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [53.057, 0.9916, 1.69, 597.0, 0.73, 0.85, 4, "0", "1"], [53.082, 0.9586, 1.672, 596.6, 0.73, 0.85, 4, "0", "1"], [53.129, 0.9402, 1.651, 590.3, 0.73, 0.85, 4, "0", "1"], [53.15, 0.9319, 1.614, 574.1, 0.728, 0.85, 4, "0", "1"], [53.212, 0.9069, 1.613, 579.8, 0.723, 0.85, 4, "0", "1"], [53.238, 0.8969, 1.612, 581.7, 0.721, 0.85, 4, "X", "1"], [53.288, 0.877, 1.608, 584.9, 0.72, 0.85, 4, "X", "1"], [53.337, 0.857, 1.603, 587.4, 0.72, 0.85, 4, "X", "1"], [53.388, 0.837, 1.597, 589.5, 0.72, 0.85, 4, "X", "1"], [53.438, 0.817, 1.591, 591.1, 0.721, 0.85, 4, "X", "1"], [53.488, 0.7971, 1.583, 592.3, 0.722, 0.85, 4, "X", "1"], [53.538, 0.7771, 1.575, 593.3, 0.723, 0.85, 4, "X", "1"], [53.588, 0.7572, 1.567, 594.1, 0.724, 0.85, 4, "X", "1"], [53.638, 0.7372, 1.558, 594.8, 0.725, 0.85, 4, "X", "1"], [53.688, 0.7173, 1.549, 595.3, 0.726, 0.85, 4, "X", "1"], [53.737, 0.6973, 1.54, 595.7, 0.727, 0.85, 4, "X", "1"], [53.787, 0.6773, 1.531, 596.0, 0.727, 0.85, 4, "X", "1"], [53.837, 0.6574, 1.521, 596.3, 0.728, 0.85, 4, "X", "1"], [53.887, 0.6374, 1.512, 596.5, 0.728, 0.85, 4, "X", "1"], [53.938, 0.6175, 1.502, 596.7, 0.729, 0.85, 4, "X", "1"], [53.981, 0.6, 1.494, 596.9, 0.729, 0.85, 4, "X", "1"], [54.657, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [55.258, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [55.858, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [56.458, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [57.157, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [57.758, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [58.358, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [59.057, 0.5925, 1.49, 597.0, 0.73, 0.85, 4, "X", "1"], [59.083, 0.6419, 1.515, 597.2, 0.73, 0.706, 4, "X", "1"], [59.108, 0.6569, 1.523, 597.2, 0.73, 0.662, 4, "X", "1"], [59.15, 0.6823, 1.535, 597.1, 0.73, 0.588, 4, "X", "1"], [59.184, 0.7025, 1.545, 597.1, 0.73, 0.528, 4, "X", "1"], [59.218, 0.7227, 1.556, 597.1, 0.73, 0.5, 4, "X", "1"], [59.262, 0.7497, 1.569, 597.1, 0.73, 0.5, 4, "X", "1"], [59.312, 0.7796, 1.584, 597.1, 0.73, 0.5, 4, "X", "1"], [59.362, 0.8095, 1.599, 597.0, 0.73, 0.5, 4, "X", "1"], [59.388, 0.8245, 1.606, 597.0, 0.73, 0.5, 4, "X", "1"], [59.438, 0.8544, 1.621, 597.0, 0.73, 0.5, 4, "X", "1"], [59.488, 0.8843, 1.636, 597.0, 0.73, 0.5, 4, "X", "1"], [59.512, 0.8993, 1.644, 597.0, 0.73, 0.5, 4, "X", "1"], [59.538, 0.9142, 1.651, 597.0, 0.73, 0.5, 4, "1", "1"], [59.562, 0.9292, 1.659, 597.0, 0.73, 0.5, 4, "1", "1"], [59.587, 0.9442, 1.666, 597.0, 0.73, 0.5, 4, "1", "1"], [59.637, 0.9741, 1.681, 597.0, 0.73, 0.5, 4, "1", "1"], [59.662, 0.9891, 1.689, 597.0, 0.73, 0.5, 4, "1", "1"], [59.712, 1.019, 1.704, 597.0, 0.73, 0.5, 4, "1", "1"], [59.763, 1.0489, 1.718, 597.0, 0.73, 0.5, 4, "1", "1"], [59.788, 1.0639, 1.726, 597.0, 0.73, 0.5, 4, "1", "1"], [59.837, 1.0938, 1.741, 597.0, 0.73, 0.5, 4, "1", "1"], [59.888, 1.1237, 1.756, 597.0, 0.73, 0.5, 4, "1", "1"], [59.913, 1.1387, 1.763, 597.0, 0.73, 0.5, 4, "1", "1"], [59.963, 1.1686, 1.778, 597.0, 0.73, 0.5, 4, "1", "1"], [60.0, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [60.657, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [61.258, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [61.958, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [62.658, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [63.358, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [64.058, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [64.758, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [65.457, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [66.157, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [66.858, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [67.558, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [68.258, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [68.957, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"], [69.558, 1.1911, 1.79, 597.0, 0.73, 0.5, 4, "1", "1"]];
+
+const REPO = 'https://github.com/jasonpjacobs/xezim-ngspice-cosim/blob/main';
+const SNIPPETS = {
+  spice: {
+    href: `${REPO}/demo/idac_core.sp`,
+    code: `.subckt idac_core vdd ibias vref itrim therm_0 therm_1 therm_2 therm_3 therm_4 therm_5 therm_6 iout vout gt_mid imon
+R_q vdd 0 2k
+R_bias ibias 0 5k
+R_trim itrim 0 5k
+
+* 7 current-steering unit cells drawn from vdd into dac_sum
+B_c0 vdd dac_sum I = (v(ibias)/5k) * 0.5 * (1 + tanh(12 * (v(therm_0) - 0.5*v(vdd))))
+B_c1 vdd dac_sum I = (v(ibias)/5k) * 0.5 * (1 + tanh(12 * (v(therm_1) - 0.5*v(vdd))))
+B_c2 vdd dac_sum I = (v(ibias)/5k) * 0.5 * (1 + tanh(12 * (v(therm_2) - 0.5*v(vdd))))
+B_c3 vdd dac_sum I = (v(ibias)/5k) * 0.5 * (1 + tanh(12 * (v(therm_3) - 0.5*v(vdd))))
+B_c4 vdd dac_sum I = (v(ibias)/5k) * 0.5 * (1 + tanh(12 * (v(therm_4) - 0.5*v(vdd))))
+B_c5 vdd dac_sum I = (v(ibias)/5k) * 0.5 * (1 + tanh(12 * (v(therm_5) - 0.5*v(vdd))))
+B_c6 vdd dac_sum I = (v(ibias)/5k) * 0.5 * (1 + tanh(12 * (v(therm_6) - 0.5*v(vdd))))
+B_trim vdd dac_sum I = v(itrim) / 5k
+
+V_dac_sense dac_sum iout dc 0
+B_i2v vout_src 0 V = 0.1 + 1.2k * i(V_dac_sense)
+R_div_ser vout_src vout 1k
+R_div_shunt vout 0 10k
+
+B_cmp gt_mid 0 V = v(vdd) * 0.5 * (1 + tanh(30 * (v(vout) - v(vref))))
+B_imon vdd imon I = i(V_dac_sense)
+.ends idac_core`
+  },
+  wrap: {
+    href: `${REPO}/demo/idac_core_wrap.sv`,
+    code: `import ams_pkg::*;
+
+module idac_core_wrap (
+  inout  ams_sup_net vdd,
+  input  ams_i_net   ibias,
+  input  ams_v_net   vref,
+  input  ams_i_net   itrim,
+  input  ams_v_net   therm [7],
+  inout  ams_i_net   iout,
+  inout  ams_v_net   vout,
+  inout  ams_v_net   gt_mid,
+  inout  ams_i_net   imon
+);
+  sup_in  #(.SPICE_NODE("vdd"),     .SPICE_VSS("0")) u_vdd     (.pin(vdd));
+  r2i_in  #(.SPICE_NODE("ibias"),   .SPICE_VSS("0")) u_ibias   (.pin(ibias));
+  r2v_in  #(.SPICE_NODE("vref"),    .SPICE_VSS("0")) u_vref    (.pin(vref));
+  l2i_in  #(.SPICE_NODE("itrim"),   .SPICE_VSS("0")) u_itrim   (.pin(itrim));
+  l2v_in  #(.SPICE_NODE("therm_0"), .SPICE_VSS("0")) u_therm_0 (.pin(therm[0]));
+  // ... therm_1 .. therm_5 ...
+  l2v_in  #(.SPICE_NODE("therm_6"), .SPICE_VSS("0")) u_therm_6 (.pin(therm[6]));
+  i2r_out #(.SPICE_NODE("iout"),    .SPICE_VSS("0")) u_iout    (.pin(iout));
+  v2r_out #(.SPICE_NODE("vout"),    .SPICE_VSS("0")) u_vout    (.pin(vout));
+  v2l_out #(.SPICE_NODE("gt_mid"),  .SPICE_VSS("0"), .SPICE_VDD("vdd")) u_gt_mid (.pin(gt_mid));
+  i2l_out #(.SPICE_NODE("imon"),    .SPICE_VSS("0")) u_imon    (.pin(imon));
+endmodule`
+  },
+  rtl: {
+    href: `${REPO}/demo/bin2therm.sv`,
+    code: `module bin2therm (
+  input  logic [2:0] bin_in,
+  output logic [6:0] therm_out
+);
+  always_comb begin
+    case (bin_in)
+      3'd0: therm_out = 7'b000_0000;
+      3'd1: therm_out = 7'b000_0001;
+      3'd2: therm_out = 7'b000_0011;
+      3'd3: therm_out = 7'b000_0111;
+      3'd4: therm_out = 7'b000_1111;
+      3'd5: therm_out = 7'b001_1111;
+      3'd6: therm_out = 7'b011_1111;
+      3'd7: therm_out = 7'b111_1111;
+      default: therm_out = 7'bxxx_xxxx;
+    endcase
+  end
+endmodule`
+  },
+  tb: {
+    href: `${REPO}/demo/tb_idac.sv`,
+    code: `// Drive supply, bias, ref, trim, and 7-bit thermometer bus via typed UDNs
+always_comb vdd_cmd    = sup_drv(.v_nom(tb_vdd_nom), .r_src(5.0), .v_min(0.9), .v_max(1.5));
+always_comb ibias_cmd  = r2i_drv(.i(tb_ibias), .r_out(1e6), .c_drv(0.0));
+always_comb vref_cmd   = r2v_drv(.v(tb_vref), .r_out(50.0), .c_drv(0.0));
+always_comb itrim_cmd  = l2i_drv(.val(tb_trim_en), .i_on(25e-6), .i_off(0.0));
+
+// TB drives output load/termination/threshold configs directly on the output UDNs
+always_comb iout_cfg   = i2r_cfg(.vtt(0.6), .r_tt(1.0), .c_load(50e-15), .i_tol(5e-6));
+always_comb vout_cfg   = v2r_cfg(.vtt(0.6), .r_tt(10e3), .c_load(200e-15), .v_tol(10e-3));
+always_comb gt_mid_cfg = v2l_cfg(.hyst(0.05), .c_load(10e-15));
+always_comb imon_cfg   = i2l_cfg(.i_ih(450e-6), .i_il(400e-6), .vtt(0.6), .r_tt(1.0));`
+  }
+};
+
+// Code tabs
+const codeView = document.getElementById('code-view');
+const rawLink = document.getElementById('raw-link');
+function showTab(key) {
+  codeView.textContent = SNIPPETS[key].code;
+  rawLink.href = SNIPPETS[key].href;
+  document.querySelectorAll('.code-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
+}
+document.querySelectorAll('.code-tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+showTab('spice');
+
+// Waveform viewer
+const canvas = document.getElementById('scope');
+const ctx = canvas.getContext('2d');
+const readout = document.getElementById('readout');
+let tMin = 0, tMax = 70, hoverX = null, dragStart = null, dragNow = null;
+const PAD_L = 74, PAD_R = 54, PAD_T = 18, PAD_B = 22;
+
+function C() {
+  const s = getComputedStyle(document.documentElement);
+  const g = k => s.getPropertyValue(k).trim();
+  return {
+    fg: g('--fg'), muted: g('--muted'), border: g('--border'),
+    v: g('--v-col'), sup: g('--sup-col'), i: g('--i-col'),
+    warn: g('--warn'), err: g('--err'), ok: g('--ok')
+  };
+}
+function xOf(t, W) { return PAD_L + ((t - tMin) / (tMax - tMin)) * (W - PAD_L - PAD_R); }
+function tOf(x, W) { return tMin + ((x - PAD_L) / (W - PAD_L - PAD_R)) * (tMax - tMin); }
+function sampleAt(t) {
+  let lo = 0, hi = DATA.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (DATA[m][0] <= t) lo = m; else hi = m - 1; }
+  return DATA[lo];
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const r = canvas.getBoundingClientRect();
+  const W = Math.max(320, Math.floor(r.width)), H = Math.max(300, Math.floor(r.height));
+  if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const col = C();
+  const plotW = W - PAD_L - PAD_R, plotH = H - PAD_T - PAD_B;
+  const strips = [
+    { y: PAD_T + plotH * 0.00, h: plotH * 0.25, label: 'Supply',  sub: 'vdd / i_sup' },
+    { y: PAD_T + plotH * 0.27, h: plotH * 0.23, label: 'Current', sub: 'iout (uA)' },
+    { y: PAD_T + plotH * 0.52, h: plotH * 0.23, label: 'Voltage', sub: 'vout / vref' },
+    { y: PAD_T + plotH * 0.77, h: plotH * 0.23, label: 'Digital', sub: 'code / flags' },
+  ];
+
+  const phases = [
+    { t0: 0, t1: 40, name: '1. Sweep 0..7' },
+    { t0: 40, t1: 45, name: '2. Trim' },
+    { t0: 45, t1: 53, name: '3. Scale' },
+    { t0: 53, t1: 59, name: '4. Brownout' },
+    { t0: 59, t1: 70, name: 'Rec.' },
+  ];
+  ctx.font = '11px ui-monospace, monospace';
+  for (const p of phases) {
+    const x0 = Math.max(PAD_L, xOf(p.t0, W)), x1 = Math.min(W - PAD_R, xOf(p.t1, W));
+    if (x1 <= x0) continue;
+    if (p.t0 === 53) { ctx.fillStyle = col.err + '1a'; ctx.fillRect(x0, PAD_T, x1 - x0, plotH); }
+    ctx.strokeStyle = col.border; ctx.setLineDash([2, 3]);
+    ctx.beginPath(); ctx.moveTo(x0, PAD_T); ctx.lineTo(x0, PAD_T + plotH); ctx.stroke();
+    ctx.setLineDash([]);
+    if (x1 - x0 > 36) { ctx.fillStyle = col.muted; ctx.textAlign = 'center'; ctx.fillText(p.name, (x0 + x1) / 2, PAD_T - 4); }
+  }
+
+  for (const st of strips) {
+    ctx.strokeStyle = col.border; ctx.lineWidth = 1; ctx.strokeRect(PAD_L, st.y, plotW, st.h);
+    ctx.fillStyle = col.fg; ctx.textAlign = 'right'; ctx.font = '600 11px -apple-system, sans-serif';
+    ctx.fillText(st.label, PAD_L - 8, st.y + st.h / 2 - 2);
+    ctx.fillStyle = col.muted; ctx.font = '10px ui-monospace, monospace';
+    ctx.fillText(st.sub, PAD_L - 8, st.y + st.h / 2 + 11);
+  }
+
+  function plot(st, idx, yMin, yMax, color, dashed = false, lw = 1.6) {
+    ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, st.y, plotW, st.h); ctx.clip();
+    ctx.strokeStyle = color; ctx.lineWidth = lw; if (dashed) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    DATA.forEach((d, k) => {
+      const x = xOf(d[0], W), y = st.y + st.h - ((d[idx] - yMin) / (yMax - yMin)) * (st.h - 6) - 3;
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke(); ctx.restore();
+  }
+  function refLine(st, val, yMin, yMax, color, txt) {
+    const y = st.y + st.h - ((val - yMin) / (yMax - yMin)) * (st.h - 6) - 3;
+    ctx.save(); ctx.strokeStyle = color; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = color; ctx.font = '10px ui-monospace, monospace';
+    ctx.textAlign = 'left'; ctx.fillText(txt, W - PAD_R + 4, y + 3); ctx.restore();
+  }
+
+  refLine(strips[0], 0.9, 0.4, 1.35, col.err, '0.9V');
+  plot(strips[0], 1, 0.4, 1.35, col.v, false, 1.8);
+  plot(strips[0], 2, 0.0, 2.2, col.sup, false, 1.4);
+  ctx.fillStyle = col.sup; ctx.textAlign = 'left'; ctx.font = '10px ui-monospace, monospace';
+  ctx.fillText('2.2mA', W - PAD_R + 4, strips[0].y + 10);
+
+  refLine(strips[1], 450, 0, 750, col.warn, '450uA');
+  plot(strips[1], 3, 0, 750, col.i, false, 1.8);
+
+  plot(strips[2], 5, 0, 1.0, col.warn, true, 1.3);
+  plot(strips[2], 4, 0, 1.0, col.v, false, 1.8);
+  ctx.fillStyle = col.warn; ctx.textAlign = 'left'; ctx.font = '10px ui-monospace, monospace';
+  ctx.fillText('vref', W - PAD_R + 4, strips[2].y + 12);
+
+  const ds = strips[3], rowH = ds.h / 3;
+  ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, ds.y, plotW, ds.h); ctx.clip();
+  let s0 = 0;
+  for (let i = 1; i <= DATA.length; i++) {
+    if (i === DATA.length || DATA[i][6] !== DATA[s0][6]) {
+      const x0 = xOf(DATA[s0][0], W), x1 = xOf(i < DATA.length ? DATA[i][0] : 70, W);
+      ctx.strokeStyle = col.v; ctx.fillStyle = col.v + '22';
+      ctx.fillRect(x0, ds.y + 2, Math.max(1, x1 - x0), rowH - 4);
+      ctx.strokeRect(x0, ds.y + 2, Math.max(1, x1 - x0), rowH - 4);
+      if (x1 - x0 > 18) {
+        ctx.fillStyle = col.fg; ctx.textAlign = 'center'; ctx.font = '10px ui-monospace, monospace';
+        ctx.fillText(String(DATA[s0][6]), (x0 + x1) / 2, ds.y + rowH - 6);
+      }
+      s0 = i;
+    }
+  }
+  function logicRow(idx, row, color) {
+    const yT = ds.y + row * rowH + 3, yB = ds.y + (row + 1) * rowH - 3;
+    for (let i = 0; i < DATA.length - 1; i++) {
+      const x0 = xOf(DATA[i][0], W), x1 = xOf(DATA[i + 1][0], W), v = DATA[i][idx];
+      if (v === 'X') {
+        ctx.fillStyle = col.err + '55'; ctx.fillRect(x0, yT, Math.max(1, x1 - x0), yB - yT);
+        ctx.strokeStyle = col.err; ctx.strokeRect(x0, yT, Math.max(1, x1 - x0), yB - yT);
+        if (x1 - x0 > 14) { ctx.fillStyle = col.err; ctx.textAlign = 'center'; ctx.font = 'bold 10px ui-monospace, monospace'; ctx.fillText('X', (x0 + x1) / 2, yB - 2); }
+      } else {
+        const y = v === '1' ? yT : yB;
+        ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y);
+        const nv = DATA[i + 1][idx];
+        if (nv !== v && nv !== 'X') ctx.lineTo(x1, nv === '1' ? yT : yB);
+        ctx.stroke();
+      }
+    }
+  }
+  logicRow(7, 1, col.ok);
+  logicRow(8, 2, col.warn);
+  ctx.restore();
+
+  ctx.textAlign = 'left'; ctx.font = '10px ui-monospace, monospace';
+  ctx.fillStyle = col.muted; ctx.fillText('code',   W - PAD_R + 4, ds.y + rowH * 0.75);
+  ctx.fillStyle = col.ok;    ctx.fillText('gt_mid', W - PAD_R + 4, ds.y + rowH * 1.75);
+  ctx.fillStyle = col.warn;  ctx.fillText('imon',   W - PAD_R + 4, ds.y + rowH * 2.75);
+
+  ctx.fillStyle = col.muted; ctx.textAlign = 'center';
+  const span = tMax - tMin, step = span <= 15 ? 2 : (span <= 35 ? 5 : 10);
+  for (let t = Math.ceil(tMin / step) * step; t <= tMax + 1e-6; t += step) {
+    ctx.fillText(`${t.toFixed(0)}ns`, xOf(t, W), H - 6);
+  }
+
+  if (dragStart !== null && dragNow !== null && Math.abs(dragNow - dragStart) > 4) {
+    const x0 = Math.min(dragStart, dragNow), x1 = Math.max(dragStart, dragNow);
+    ctx.fillStyle = col.v + '22'; ctx.fillRect(x0, PAD_T, x1 - x0, plotH);
+    ctx.strokeStyle = col.v; ctx.strokeRect(x0, PAD_T, x1 - x0, plotH);
+  }
+  if (hoverX !== null && hoverX >= PAD_L && hoverX <= W - PAD_R) {
+    ctx.strokeStyle = col.fg + '66'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(hoverX, PAD_T); ctx.lineTo(hoverX, PAD_T + plotH); ctx.stroke();
+    const d = sampleAt(tOf(hoverX, W));
+    readout.textContent = `t=${d[0].toFixed(2)}ns  code=${d[6]}  vdd=${d[1].toFixed(3)}V  i_sup=${d[2].toFixed(2)}mA  iout=${d[3].toFixed(1)}uA  vout=${d[4].toFixed(3)}V  gt_mid=${d[7]}  imon=${d[8]}`;
+  }
+}
+
+canvas.addEventListener('mousemove', e => {
+  hoverX = e.clientX - canvas.getBoundingClientRect().left;
+  if (dragStart !== null) dragNow = hoverX;
+  draw();
+});
+canvas.addEventListener('mouseleave', () => {
+  hoverX = dragStart = dragNow = null;
+  readout.textContent = 'Hover to inspect · Drag to zoom';
+  draw();
+});
+canvas.addEventListener('mousedown', e => { dragStart = dragNow = e.clientX - canvas.getBoundingClientRect().left; });
+canvas.addEventListener('mouseup', () => {
+  if (dragStart !== null && dragNow !== null && Math.abs(dragNow - dragStart) > 8) {
+    const W = canvas.getBoundingClientRect().width;
+    const a = Math.max(0, Math.min(70, tOf(Math.min(dragStart, dragNow), W)));
+    const b = Math.max(0, Math.min(70, tOf(Math.max(dragStart, dragNow), W)));
+    if (b - a > 0.2) { tMin = a; tMax = b; }
+  }
+  dragStart = dragNow = null; draw();
+});
+document.querySelectorAll('.zoom-btn').forEach(btn => btn.addEventListener('click', () => {
+  const [a, b] = btn.dataset.range.split(',').map(Number);
+  tMin = a; tMax = b;
+  document.querySelectorAll('.zoom-btn').forEach(x => x.classList.toggle('active', x === btn));
+  draw();
+}));
+window.addEventListener('resize', draw);
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+draw();
+</script>
+</body>
+</html>

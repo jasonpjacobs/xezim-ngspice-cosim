@@ -1,0 +1,13 @@
+# Compiled VPI shared libraries
+vpi/*.dylib
+vpi/*.so
+
+# Python caches
+__pycache__/
+*.py[cod]
+.ruff_cache/
+
+# Generated simulation outputs
+demo/idac_waves.csv
+*.vcd
+*.fst
